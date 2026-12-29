@@ -1,0 +1,95 @@
+name: "Filer Cluster Tests (seaweed-mono)"
+# report-pr-status.yml reads mono:<sha> from the run name.
+run-name: ${{ github.workflow }}${{ (github.event.client_payload.sha || inputs.mono_sha) && format(' · mono:{0}', github.event.client_payload.sha || inputs.mono_sha) || '' }} · branch:${{ github.event.client_payload.ref || inputs.gitlab_branch || 'main' }} · runner:hosted
+
+on:
+  repository_dispatch:
+    types:
+      - mono-push
+      - mono-merge-request
+
+  workflow_dispatch:
+    inputs:
+      gitlab_branch:
+        description: 'seaweed-mono branch to test'
+        required: false
+        default: 'main'
+      mono_sha:
+        description: 'Exact seaweed-mono commit to test; defaults to the head of the branch above'
+        required: false
+        default: ''
+
+concurrency:
+  group: ${{ github.event.client_payload.ref || github.event.inputs.gitlab_branch || 'main' }}/filer-cluster-tests
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  filer-cluster:
+    name: Filer Cluster Tests (${{ matrix.name }})
+    # Hosted only: the NFS tests stop and start the host's NFS server as root.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: owners change
+            package: filer_leveldb3
+            tests: -test.run '^Test(Bucket|Cop|Filers|Master|Owner)' -test.skip 'RestartInTurn$'
+          - name: restarts
+            package: filer_leveldb3
+            tests: -test.run 'RestartInTurn$'
+          - name: operations
+            package: filer_leveldb3
+            tests: -test.skip '^Test(Bucket|Cop|Filers|Master|Owner|Mount|NFS)'
+          - name: mounts and NFS
+            package: filer_leveldb3
+            tests: -test.run '^Test(Mount|NFS)'
+            as: sudo env "PATH=$PATH"
+          - name: filer.sync
+            package: filer_sync
+            tests: -test.parallel 3
+    steps:
+    - name: Checkout artifactory repo
+      uses: actions/checkout@v6
+
+    - name: Link to seaweed-mono source
+      if: github.event_name == 'repository_dispatch'
+      uses: ./.github/actions/mono-source-link
+
+    - name: Clone seaweed-mono (enterprise) source
+      uses: ./.github/actions/clone-mono-source
+      with:
+        token: ${{ secrets.MONO_TOKEN }}
+        branch: ${{ github.event.inputs.gitlab_branch }}
+        sha: ${{ inputs.mono_sha }}
+
+    - name: Set up Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: 'seaweedfs-source/enterprise/go.mod'
+        cache-dependency-path: 'seaweedfs-source/enterprise/go.sum'
+
+    - name: Start an NFS server
+      if: matrix.as
+      run: |
+        sudo mkdir -p /etc/nfs.conf.d
+        printf '[nfsd]\ngrace-time=10\nlease-time=10\n' | sudo tee /etc/nfs.conf.d/test.conf
+        "$GITHUB_WORKSPACE/.github/scripts/apt-retry.sh" update
+        "$GITHUB_WORKSPACE/.github/scripts/apt-retry.sh" install -y nfs-kernel-server fuse3
+        sudo systemctl restart nfs-server
+        sudo cat /proc/fs/nfsd/versions
+
+    - name: Build
+      working-directory: seaweedfs-source/enterprise
+      run: |
+        "$GITHUB_WORKSPACE/.github/scripts/go-mod-retry.sh"
+        (cd weed && go build -buildvcs=false -o weed .)
+        go test -c -o "$RUNNER_TEMP/filer.test" ./test/${{ matrix.package }}
+
+    - name: Run tests
+      working-directory: seaweedfs-source/enterprise/test/${{ matrix.package }}
+      run: ${{ matrix.as }} WEED_BINARY="$GITHUB_WORKSPACE/seaweedfs-source/enterprise/weed/weed" "$RUNNER_TEMP/filer.test" -test.v -test.timeout=25m ${{ matrix.tests }}

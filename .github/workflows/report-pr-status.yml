@@ -22,6 +22,7 @@ on:
       - "EC Integration Tests (seaweed-mono)"
       - "EC Repair Plugin Worker (seaweed-mono)"
       - "FUSE Integration Tests (seaweed-mono)"
+      - "Filer Cluster Tests (seaweed-mono)"
       - "Kafka Gateway Tests (seaweed-mono)"
       - "Plugin Worker Tests (seaweed-mono)"
       - "PostgreSQL Gateway Tests (seaweed-mono)"

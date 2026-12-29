@@ -379,6 +379,18 @@ jobs:
           rm "$RUNNER_TEMP/mnt/d/y"; rmdir "$RUNNER_TEMP/mnt/d"
           # POSIX conformance (ops sw-fuse lacks are auto-skipped, not failed)
           bash tests/posix_itest.sh "$RUNNER_TEMP/mnt"
+          # a second mount shows the same inode numbers and hard links
+          mkdir -p "$RUNNER_TEMP/mnt2"
+          SEAWEED_DISABLE_ENTERPRISE_MODE=1 RUST_LOG=info ./target/debug/sw-fuse "$RUNNER_TEMP/mnt2" --filer 127.0.0.1:18888 \
+            > "$RUNNER_TEMP/swvfs2.log" 2>&1 &
+          SW2=$!
+          echo "$SW2" > "$RUNNER_TEMP/sw-fuse2.pid"
+          awk '{print $22}' "/proc/$SW2/stat" > "$RUNNER_TEMP/sw-fuse2.pid.start"
+          sleep 3
+          mount | grep -q "seaweedfs on $RUNNER_TEMP/mnt2"
+          bash tests/shared_inodes.sh "$RUNNER_TEMP/mnt" "$RUNNER_TEMP/mnt2"
+          fusermount3 -u "$RUNNER_TEMP/mnt2"
+          wait $SW2 2>/dev/null || true
           fusermount3 -u "$RUNNER_TEMP/mnt"
           wait $SW 2>/dev/null || true
           echo "smoke test OK"
@@ -387,6 +399,7 @@ jobs:
         run: |
           echo "=== weed.log ==="; tail -100 "$RUNNER_TEMP/weed.log" 2>/dev/null || true
           echo "=== swvfs.log ==="; tail -100 "$RUNNER_TEMP/swvfs.log" 2>/dev/null || true
+          echo "=== swvfs2.log ==="; tail -100 "$RUNNER_TEMP/swvfs2.log" 2>/dev/null || true
 
       # The weed server started above is a background process that outlives its
       # step and holds 9333/8888/18888. Releasing the host lock while it runs lets
@@ -399,16 +412,18 @@ jobs:
         if: always()
         run: |
           set -u
-          if mountpoint -q "$RUNNER_TEMP/mnt" 2>/dev/null; then
-            fusermount3 -u "$RUNNER_TEMP/mnt" 2>/dev/null || fusermount3 -uz "$RUNNER_TEMP/mnt" 2>/dev/null || true
-          fi
+          for mnt in "$RUNNER_TEMP/mnt" "$RUNNER_TEMP/mnt2"; do
+            if mountpoint -q "$mnt" 2>/dev/null; then
+              fusermount3 -u "$mnt" 2>/dev/null || fusermount3 -uz "$mnt" 2>/dev/null || true
+            fi
+          done
           rc=0
           # owned PID START: the process is alive (a zombie is not) AND is still the one
           # this job started (same start time). Checked before EVERY signal, so a PID
           # reused after our process exited is never signalled.
           owned() { local st; st=$(awk '{print $3, $22}' "/proc/$1/stat" 2>/dev/null) || return 1
                     [ -n "$st" ] && [ "${st%% *}" != Z ] && [ "${st#* }" = "$2" ]; }
-          for name in sw-fuse weed-server; do
+          for name in sw-fuse sw-fuse2 weed-server; do
             pidf="$RUNNER_TEMP/$name.pid"
             [ -s "$pidf" ] || { echo "$name: not started by this job"; continue; }
             pid=$(cat "$pidf"); start=$(cat "$pidf.start" 2>/dev/null)
