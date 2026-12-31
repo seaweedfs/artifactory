@@ -1,7 +1,7 @@
 # CI runners
 
 This repository runs its Actions workloads on two kinds of runner: GitHub-hosted
-images, and persistent self-hosted machines: one carrying the label `tp01`, and four
+images, and persistent self-hosted machines: one carrying the label `tp01`, and two
 small nodes carrying the label `swtest`. This document is the rule for which work goes where, how to override it for a single
 run, what happens automatically when the self-hosted runner is unavailable, and
 what a workflow author may and may not do on a persistent host.
@@ -67,10 +67,11 @@ path, move the suites added last back first.
 
 ### The `swtest` nodes
 
-`swtest-server01` to `swtest-server04` are four VMs with 2 cores and 8 GB each, with
+`swtest-server01` and `swtest-server02` are two VMs with 2 cores and 8 GB each, with
 one runner per node. They suit suites made of many light jobs. A suite whose jobs
 bind fixed ports gains the most: on `tp01` those jobs take turns on one host lock,
-while here four of them run at once.
+while here two of them run at once. Two more nodes of the same kind serve
+`seaweedfs/seaweedfs` only, so public and private code never share a machine.
 
 - The runner account `ghrunner` has no `sudo` and is not in the `docker` group, so a
   suite that needs Docker or root cannot run here.
@@ -88,6 +89,9 @@ while here four of them run at once.
 - Before starting storage servers on a node, stop its runner
   (`sudo systemctl disable --now artifactory-runner`): the tests use the same ports.
 - The watchdog judges `tp01` and `swtest` separately.
+- Go tests that start `weed` as a separate program must run with `-count=1`, on the
+  command or through `GOFLAGS`. The nodes keep Go's cache, which does not track that
+  program, so an old pass can be replayed for a new commit.
 
 ### Release and publish workflows
 

@@ -24,7 +24,7 @@ on:
         required: false
         default: ''
       runner:
-        description: 'Where to run: swtest (four small self-hosted nodes), tp01 (self-hosted) or hosted (fallback when both are down)'
+        description: 'Where to run: swtest (two small self-hosted nodes), tp01 (self-hosted) or hosted (fallback when both are down)'
         required: false
         type: choice
         default: swtest
@@ -43,6 +43,12 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # Self-hosted runners keep Go's cache between jobs. These tests start weed as a
+  # separate program, which Go's test cache does not track, so without this a new
+  # commit can get the old commit's pass. Builds ignore the flag.
+  GOFLAGS: -count=1
 
 jobs:
   s3-versioning-tests:
