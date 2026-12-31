@@ -3,7 +3,7 @@ name: "EC Degraded Read Tests (seaweed-mono)"
 # (runner-watchdog.yml) can cancel a run stuck on an offline tp01 and
 # re-dispatch it on hosted with the same inputs. Keep the fields parseable:
 # mono:<sha> branch:<ref> runner:<tp01|hosted> [measurement:true].
-run-name: ${{ github.workflow }}${{ (github.event.client_payload.sha || inputs.mono_sha) && format(' · mono:{0}', github.event.client_payload.sha || inputs.mono_sha) || '' }} · branch:${{ github.event.client_payload.ref || inputs.gitlab_branch || 'main' }} · runner:${{ inputs.runner || 'hosted' }}${{ inputs.measurement && ' · measurement:true' || '' }}
+run-name: ${{ github.workflow }}${{ (github.event.client_payload.sha || inputs.mono_sha) && format(' · mono:{0}', github.event.client_payload.sha || inputs.mono_sha) || '' }} · branch:${{ github.event.client_payload.ref || inputs.gitlab_branch || 'main' }} · runner:${{ inputs.runner || 'tp01' }}${{ inputs.measurement && ' · measurement:true' || '' }}
 
 # End-to-end regression guard for distributed EC *degraded reads*
 # (reconstruct-on-read after shard/disk loss), extended to custom EC ratios.
@@ -34,7 +34,7 @@ on:
         description: 'Where to run: tp01 (self-hosted, no queue) or hosted (fallback when tp01 is down)'
         required: false
         type: choice
-        default: hosted
+        default: tp01
         options: [tp01, hosted]
       measurement:
         description: 'Isolate this run from production: use a separate concurrency group so a real dispatch cannot cancel it'
@@ -56,8 +56,8 @@ jobs:
   # reads, so this job proves the test itself is correct (it must stay green).
   go-degraded-read-tests:
     name: EC Degraded Read (Go volume server)
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 120 || 40 }}
+    runs-on: ${{ (inputs.runner || 'tp01') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
+    timeout-minutes: ${{ (inputs.runner || 'tp01') == 'tp01' && 120 || 40 }}
     steps:
     - name: Checkout artifactory repo
       uses: actions/checkout@v6
@@ -68,7 +68,7 @@ jobs:
       uses: ./.github/actions/runner-housekeeping
 
     - name: Take the tp01 host lock (fixed ports 9333/8888/9338 are shared by every EC job on the host)
-      if: (inputs.runner || 'hosted') == 'tp01'
+      if: (inputs.runner || 'tp01') == 'tp01'
       uses: ./.github/actions/tp01-host-lock
       with:
         mode: acquire
@@ -140,7 +140,7 @@ jobs:
         retention-days: 7
 
     - name: Release the tp01 host lock
-      if: always() && (inputs.runner || 'hosted') == 'tp01'
+      if: always() && (inputs.runner || 'tp01') == 'tp01'
       uses: ./.github/actions/tp01-host-lock
       with:
         mode: release
@@ -150,8 +150,8 @@ jobs:
   # (read_ec_shard_needle_distributed) had returned empty after disk loss.
   rust-degraded-read-tests:
     name: EC Degraded Read (Rust volume server)
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 125 || 45 }}
+    runs-on: ${{ (inputs.runner || 'tp01') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
+    timeout-minutes: ${{ (inputs.runner || 'tp01') == 'tp01' && 125 || 45 }}
     steps:
     - name: Checkout artifactory repo
       uses: actions/checkout@v6
@@ -162,7 +162,7 @@ jobs:
       uses: ./.github/actions/runner-housekeeping
 
     - name: Take the tp01 host lock (fixed ports 9333/8888/9338 are shared by every EC job on the host)
-      if: (inputs.runner || 'hosted') == 'tp01'
+      if: (inputs.runner || 'tp01') == 'tp01'
       uses: ./.github/actions/tp01-host-lock
       with:
         mode: acquire
@@ -251,14 +251,14 @@ jobs:
         retention-days: 7
 
     - name: Release the tp01 host lock
-      if: always() && (inputs.runner || 'hosted') == 'tp01'
+      if: always() && (inputs.runner || 'tp01') == 'tp01'
       uses: ./.github/actions/tp01-host-lock
       with:
         mode: release
 
   ec-degraded-read-summary:
     name: EC Degraded Read Summary
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
+    runs-on: ${{ (inputs.runner || 'tp01') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
     needs: [go-degraded-read-tests, rust-degraded-read-tests]
     if: always()
     steps:
