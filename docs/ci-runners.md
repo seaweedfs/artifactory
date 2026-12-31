@@ -1,8 +1,8 @@
 # CI runners
 
 This repository runs its Actions workloads on two kinds of runner: GitHub-hosted
-images, and one persistent self-hosted machine carrying the label `tp01`. This
-document is the rule for which work goes where, how to override it for a single
+images, and persistent self-hosted machines: one carrying the label `tp01`, and four
+small nodes carrying the label `swtest`. This document is the rule for which work goes where, how to override it for a single
 run, what happens automatically when the self-hosted runner is unavailable, and
 what a workflow author may and may not do on a persistent host.
 
@@ -48,6 +48,38 @@ So: `pull_request` and `pull_request_target` workflows are hosted-only, with no
 The work that *is* eligible for `tp01` is exactly the work a fork cannot
 trigger: `repository_dispatch` suites fired by the source repository, manual
 dispatches, scheduled runs, and pushes to branches of this repository.
+
+### Which seaweed-mono suites run where by default
+
+| Default | Suites |
+|---|---|
+| `tp01` | `go.yml`, `plugin-workers.yml`, `rdma-softroce-tests.yml`, `fuse-integration.yml`, `rust-volume-server-tests.yml`, `volume-server-integration-tests.yml` |
+| `swtest` | `s3-go-tests.yml` |
+| hosted, unreliable on `tp01` | `s3tests.yml`, `ec-integration-tests.yml`, `seaweed-vfs.yml` |
+| hosted, not proven on a self-hosted runner | every other suite with a `runner` input |
+
+A suite moves to a self-hosted runner once it passes there repeatedly. It no longer
+has to run twice as fast as on hosted (the 2026-09-08 rule): when the organisation's
+hosted queue is hours deep, a suite that runs at the same speed on our own machine
+still finishes far sooner, and it frees hosted slots for the release jobs that must
+stay there. The limit is what the machines can drain. If `tp01` becomes the slower
+path, move the suites added last back first.
+
+### The `swtest` nodes
+
+`swtest-server01` to `swtest-server04` are four VMs with 2 cores and 8 GB each, with
+one runner per node. They suit suites made of many light jobs. A suite whose jobs
+bind fixed ports gains the most: on `tp01` those jobs take turns on one host lock,
+while here four of them run at once.
+
+- The runner account `ghrunner` has no `sudo` and is not in the `docker` group, so a
+  suite that needs Docker or root cannot run here.
+- The service caps a job at 6.5 GB. Keep Rust release builds and other
+  memory-hungry jobs away: org-wide runners on these nodes failed most of their jobs
+  in October 2026, and one ran its node out of memory.
+- The nodes are also the swtest storage cluster. Before starting the cluster, stop
+  the runner on each node (`sudo systemctl stop artifactory-runner`).
+- The watchdog judges `tp01` and `swtest` separately.
 
 ### Release and publish workflows
 

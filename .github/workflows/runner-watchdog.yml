@@ -125,7 +125,10 @@ jobs:
           # alone that looked like an outage, and the rescue cancelled healthy
           # runs twice on 2026-10-24/25 (#819, #827).
           since=$(date -u -d "-${PROBE_WINDOW_MIN} minutes" +%Y-%m-%dT%H:%M:%SZ)
-          newest=0
+          # The swtest nodes are a second pool. Each pool is judged by its own jobs:
+          # a busy tp01 says nothing about a dead swtest, and the other way round.
+          newest_tp01=0
+          newest_swtest=0
           # Scan runs that may have STARTED jobs (in_progress, completed, and
           # queued), and skip this watchdog's own runs and the status mirror.
           # QUEUED runs are included because a run whose jobs are partly still
@@ -157,8 +160,10 @@ jobs:
           done
           for rid in $rids; do
             if started=$(gh_retry gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.runner_name != null and (.runner_name | startswith("tp01")) and .started_at != null) | if .status == "in_progress" then (now | floor) else (.started_at | fromdate) end] | max // 0'); then
-              if [ "${started:-0}" -gt "$newest" ]; then newest=$started; fi
+              --jq 'def last_start($pool): [.jobs[] | select(.runner_name != null and (.runner_name | startswith($pool)) and .started_at != null) | if .status == "in_progress" then (now | floor) else (.started_at | fromdate) end] | max // 0; "\(last_start("tp01")) \(last_start("swtest"))"'); then
+              read -r started_tp01 started_swtest <<<"$started"
+              if [ "${started_tp01:-0}" -gt "$newest_tp01" ]; then newest_tp01=$started_tp01; fi
+              if [ "${started_swtest:-0}" -gt "$newest_swtest" ]; then newest_swtest=$started_swtest; fi
             else
               probe_complete=0
               echo "tp01 liveness: the jobs of run $rid are unreadable after retries"
@@ -167,16 +172,21 @@ jobs:
           # Declared limits (no --paginate): the first 100 runs per status and the
           # first 100 jobs per run are seen; a stale in_progress job can still mask
           # a dead runner; these calls spend part of the job's time budget.
-          if [ "$probe_complete" -eq 0 ]; then
-            TP01_LAST_START=-1
-            echo "tp01 liveness: INCOMPLETE evidence - no rescue this round"
-          elif [ "$newest" -eq 0 ]; then
-            TP01_LAST_START=99999
-            echo "tp01 liveness: no job start seen in the last ${PROBE_WINDOW_MIN}m"
-          else
-            TP01_LAST_START=$(( (now - newest) / 60 ))
-            echo "tp01 liveness: last job started ${TP01_LAST_START}m ago"
-          fi
+          # minutes_since_start <pool> <epoch of its newest job start>
+          minutes_since_start() {
+            if [ "$probe_complete" -eq 0 ]; then
+              echo "$1 liveness: INCOMPLETE evidence - no rescue this round" >&2
+              echo -1
+            elif [ "$2" -eq 0 ]; then
+              echo "$1 liveness: no job start seen in the last ${PROBE_WINDOW_MIN}m" >&2
+              echo 99999
+            else
+              echo "$1 liveness: last job started $(( (now - $2) / 60 ))m ago" >&2
+              echo $(( (now - $2) / 60 ))
+            fi
+          }
+          TP01_LAST_START=$(minutes_since_start tp01 "$newest_tp01")
+          SWTEST_LAST_START=$(minutes_since_start swtest "$newest_swtest")
 
           for wf in $WORKFLOWS; do
             if ! gh_retry gh run list --repo "$GITHUB_REPOSITORY" --workflow "$wf" --status queued --limit 20 \
@@ -196,13 +206,17 @@ jobs:
               if [ "$age" -lt "$MAX_MIN" ]; then echo "run $id: queued ${age}m on [$labels] - under the ${MAX_MIN}m limit"; continue; fi
               # Busy is not offline. One runner serialises a whole mono push, so a
               # deep queue is the healthy state; evacuating it to hosted would
-              # defeat the runner. Only silence on tp01 counts as an outage.
-              if [ "$TP01_LAST_START" -lt 0 ]; then
-                echo "run $id: queued ${age}m, but the tp01 liveness evidence is incomplete - not rescuing this round"
+              # defeat the runner. Only silence on the run's own pool counts as an outage.
+              case ",$labels," in
+                *,swtest,*) pool=swtest; last_start=$SWTEST_LAST_START ;;
+                *) pool=tp01; last_start=$TP01_LAST_START ;;
+              esac
+              if [ "$last_start" -lt 0 ]; then
+                echo "run $id: queued ${age}m, but the $pool liveness evidence is incomplete - not rescuing this round"
                 continue
               fi
-              if [ "$TP01_LAST_START" -lt "$MAX_MIN" ]; then
-                echo "run $id: queued ${age}m, but tp01 started a job ${TP01_LAST_START}m ago - busy, not offline; leaving it"
+              if [ "$last_start" -lt "$MAX_MIN" ]; then
+                echo "run $id: queued ${age}m, but $pool started a job ${last_start}m ago - busy, not offline; leaving it"
                 continue
               fi
               mono=$(echo "$title" | grep -oE 'mono:[0-9a-f]+' | cut -d: -f2 || true)

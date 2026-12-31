@@ -1,9 +1,9 @@
 name: "S3 Go Tests (seaweed-mono)"
 # The dispatch inputs ride in the run name so the runner watchdog
-# (runner-watchdog.yml) can cancel a run stuck on an offline tp01 and
+# (runner-watchdog.yml) can cancel a run stuck on an offline runner and
 # re-dispatch it on hosted with the same inputs. Keep the fields parseable:
-# mono:<sha> branch:<ref> runner:<tp01|hosted> [measurement:true].
-run-name: ${{ github.workflow }}${{ (github.event.client_payload.sha || inputs.mono_sha) && format(' · mono:{0}', github.event.client_payload.sha || inputs.mono_sha) || '' }} · branch:${{ github.event.client_payload.ref || inputs.gitlab_branch || 'main' }} · runner:${{ inputs.runner || 'hosted' }}${{ inputs.measurement && ' · measurement:true' || '' }}
+# mono:<sha> branch:<ref> runner:<swtest|tp01|hosted> [measurement:true].
+run-name: ${{ github.workflow }}${{ (github.event.client_payload.sha || inputs.mono_sha) && format(' · mono:{0}', github.event.client_payload.sha || inputs.mono_sha) || '' }} · branch:${{ github.event.client_payload.ref || inputs.gitlab_branch || 'main' }} · runner:${{ inputs.runner || 'swtest' }}${{ inputs.measurement && ' · measurement:true' || '' }}
 
 on:
   # Triggered by seaweed-mono push (repository_dispatch)
@@ -24,11 +24,11 @@ on:
         required: false
         default: ''
       runner:
-        description: 'Where to run: tp01 (self-hosted, no queue) or hosted (fallback when tp01 is down)'
+        description: 'Where to run: swtest (four small self-hosted nodes), tp01 (self-hosted) or hosted (fallback when both are down)'
         required: false
         type: choice
-        default: hosted
-        options: [tp01, hosted]
+        default: swtest
+        options: [swtest, tp01, hosted]
       measurement:
         description: 'Isolate this run from production: use a separate concurrency group so a real dispatch cannot cancel it'
         required: false
@@ -55,8 +55,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-versioning-tests', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 110 || 30 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 110 || 30 }}
     strategy:
       matrix:
         test-type: ["quick", "comprehensive"]
@@ -68,8 +68,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -195,8 +195,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/versioning/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -211,8 +211,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-versioning-compatibility', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 105 || 25 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 105 || 25 }}
 
     steps:
       - name: Checkout artifactory repo
@@ -221,8 +221,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -331,8 +331,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/versioning/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -347,8 +347,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-cors-compatibility', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 100 || 20 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 100 || 20 }}
 
     steps:
       - name: Checkout artifactory repo
@@ -357,8 +357,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -412,8 +412,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/cors/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -428,8 +428,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-retention-tests', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 110 || 30 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 110 || 30 }}
     strategy:
       matrix:
         test-type: ["quick", "comprehensive"]
@@ -441,8 +441,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -512,8 +512,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/retention/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -528,8 +528,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-lifecycle-tests', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 90 || 10 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 90 || 10 }}
     strategy:
       fail-fast: false
       matrix:
@@ -565,8 +565,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -617,8 +617,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/lifecycle/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -633,8 +633,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-checksum-tests', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 100 || 20 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 100 || 20 }}
 
     steps:
       - name: Checkout artifactory repo
@@ -643,8 +643,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -705,8 +705,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/checksum/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -721,8 +721,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-cors-tests', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 110 || 30 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 110 || 30 }}
     strategy:
       matrix:
         test-type: ["quick", "comprehensive"]
@@ -734,8 +734,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -805,8 +805,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/cors/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -821,8 +821,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-retention-worm', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 100 || 20 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 100 || 20 }}
 
     steps:
       - name: Checkout artifactory repo
@@ -831,8 +831,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -887,8 +887,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/retention/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -903,8 +903,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-versioning-stress', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 115 || 35 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 115 || 35 }}
 
     steps:
       - name: Checkout artifactory repo
@@ -913,8 +913,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -987,8 +987,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/versioning/weed-test*.log
           retention-days: 7
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -1004,8 +1004,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-tagging-tests', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 100 || 20 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 100 || 20 }}
 
     steps:
       - name: Checkout artifactory repo
@@ -1014,8 +1014,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -1076,8 +1076,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/tagging/weed-test*.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -1092,8 +1092,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-remote-cache-tests', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 100 || 20 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 100 || 20 }}
 
     steps:
       - name: Checkout artifactory repo
@@ -1102,8 +1102,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -1164,8 +1164,8 @@ jobs:
             seaweedfs-source/enterprise/test/s3/remote_cache/remote-weed.log
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -1178,8 +1178,8 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-sqlite-cbs-tests', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: ${{ (inputs.runner || 'hosted') == 'tp01' && 100 || 20 }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
+    timeout-minutes: ${{ (inputs.runner || 'swtest') != 'hosted' && 100 || 20 }}
 
     steps:
       - name: Checkout artifactory repo
@@ -1190,8 +1190,8 @@ jobs:
       - name: Runner housekeeping (self-hosted only)
         uses: ./.github/actions/runner-housekeeping
 
-      - name: Wait for the tp01 host-port lock (self-hosted only)
-        if: (inputs.runner || 'hosted') == 'tp01'
+      - name: Wait for the host-port lock (self-hosted only)
+        if: (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: acquire
@@ -1234,8 +1234,8 @@ jobs:
           path: seaweedfs-source/enterprise/test/s3/sqlite_cbs/tmp/seaweedfs_sqlite_cbs_*
           retention-days: 3
 
-      - name: Release the tp01 host-port lock (self-hosted only)
-        if: always() && (inputs.runner || 'hosted') == 'tp01'
+      - name: Release the host-port lock (self-hosted only)
+        if: always() && (inputs.runner || 'swtest') != 'hosted'
         uses: ./.github/actions/tp01-host-lock
         with:
           mode: release
@@ -1250,7 +1250,7 @@ jobs:
     concurrency:
       group: ${{ format('hosted-{0}-{1}-{2}', github.run_id, 's3-test-summary', strategy.job-index) }}
       cancel-in-progress: false
-    runs-on: ${{ (inputs.runner || 'hosted') == 'tp01' && fromJSON('["self-hosted","tp01"]') || fromJSON('["ubuntu-24.04"]') }}
+    runs-on: ${{ (inputs.runner || 'swtest') == 'hosted' && fromJSON('["ubuntu-24.04"]') || fromJSON(format('["self-hosted","{0}"]', inputs.runner || 'swtest')) }}
     needs:
       - s3-versioning-tests
       - s3-versioning-compatibility
