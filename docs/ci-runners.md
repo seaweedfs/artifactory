@@ -53,9 +53,9 @@ dispatches, scheduled runs, and pushes to branches of this repository.
 
 | Default | Suites |
 |---|---|
-| `tp01` | `go.yml`, `plugin-workers.yml`, `rdma-softroce-tests.yml`, `fuse-integration.yml`, `rust-volume-server-tests.yml`, `volume-server-integration-tests.yml` |
+| `tp01` | `go.yml`, `plugin-workers.yml`, `rdma-softroce-tests.yml`, `ec-degraded-read-tests.yml`, `rust-volume-server-tests.yml`, `volume-server-integration-tests.yml` |
 | `swtest` | `s3-go-tests.yml` |
-| hosted, unreliable on `tp01` | `s3tests.yml`, `ec-integration-tests.yml`, `seaweed-vfs.yml` |
+| hosted, unreliable on `tp01` | `s3tests.yml`, `ec-integration-tests.yml`, `fuse-integration.yml`, `seaweed-vfs.yml` |
 | hosted, not proven on a self-hosted runner | every other suite with a `runner` input |
 
 A suite moves to a self-hosted runner once it passes there repeatedly. It no longer
@@ -77,8 +77,16 @@ while here four of them run at once.
 - The service caps a job at 6.5 GB. Keep Rust release builds and other
   memory-hungry jobs away: org-wide runners on these nodes failed most of their jobs
   in October 2026, and one ran its node out of memory.
-- The nodes are also the swtest storage cluster. Before starting the cluster, stop
-  the runner on each node (`sudo systemctl stop artifactory-runner`).
+- The nodes sit next to a live SeaweedFS cluster whose servers look for masters on
+  these same addresses. Without isolation a test master joins that cluster and test
+  data lands in it, which happened on 2026-12-31. The service therefore denies all
+  traffic with the cluster's subnet except the node's own address
+  (`IPAddressDeny`/`IPAddressAllow` in
+  `/etc/systemd/system/artifactory-runner.service.d/isolate.conf`). Never start a
+  runner here without it. Docker containers would escape it, which is one more reason
+  the account has no Docker access.
+- Before starting storage servers on a node, stop its runner
+  (`sudo systemctl disable --now artifactory-runner`): the tests use the same ports.
 - The watchdog judges `tp01` and `swtest` separately.
 
 ### Release and publish workflows
