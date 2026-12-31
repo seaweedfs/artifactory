@@ -24,7 +24,7 @@ on:
         required: false
         default: ''
       runner:
-        description: 'Where to run: swtest (four small self-hosted nodes), tp01 (self-hosted) or hosted (fallback when both are down)'
+        description: 'Where to run: swtest (two small self-hosted nodes), tp01 (self-hosted) or hosted (fallback when both are down)'
         required: false
         type: choice
         default: swtest
