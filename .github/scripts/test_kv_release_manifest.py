@@ -7,7 +7,6 @@ Run: python3 -m unittest test_kv_release_manifest
 import hashlib
 import importlib.util
 import json
-import os
 import pathlib
 import subprocess
 import sys
