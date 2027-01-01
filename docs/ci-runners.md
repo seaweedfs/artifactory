@@ -53,8 +53,9 @@ dispatches, scheduled runs, and pushes to branches of this repository.
 
 | Default | Suites |
 |---|---|
-| `tp01` | `go.yml`, `plugin-workers.yml`, `rdma-softroce-tests.yml`, `ec-degraded-read-tests.yml`, `rust-volume-server-tests.yml`, `volume-server-integration-tests.yml`, `s3-go-tests.yml` |
+| `tp01` | `go.yml`, `plugin-workers.yml`, `rdma-softroce-tests.yml`, `ec-degraded-read-tests.yml`, `rust-volume-server-tests.yml`, `volume-server-integration-tests.yml` |
 | hosted, unreliable on `tp01` | `s3tests.yml`, `ec-integration-tests.yml`, `fuse-integration.yml`, `seaweed-vfs.yml` |
+| hosted, fails on `tp01` | `s3-go-tests.yml`: a permanent service there holds port 19333, which the lifecycle tests need |
 | hosted, not proven on a self-hosted runner | every other suite with a `runner` input |
 
 A suite moves to a self-hosted runner once it passes there repeatedly. It no longer
