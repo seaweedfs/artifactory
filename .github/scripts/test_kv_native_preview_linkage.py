@@ -1,5 +1,4 @@
 import importlib.util
-import json
 import io
 import zipfile
 import pathlib
