@@ -1,10 +1,10 @@
 # CI runners
 
 This repository runs its Actions workloads on two kinds of runner: GitHub-hosted
-images, and persistent self-hosted machines: one carrying the label `tp01`, and two
-small nodes carrying the label `swtest`. This document is the rule for which work goes where, how to override it for a single
-run, what happens automatically when the self-hosted runner is unavailable, and
-what a workflow author may and may not do on a persistent host.
+images, and one persistent self-hosted machine carrying the label `tp01`. This
+document is the rule for which work goes where, how to override it for a single run,
+what happens automatically when the self-hosted runner is unavailable, and what a
+workflow author may and may not do on a persistent host.
 
 ## Why there is a self-hosted runner at all
 
@@ -53,8 +53,7 @@ dispatches, scheduled runs, and pushes to branches of this repository.
 
 | Default | Suites |
 |---|---|
-| `tp01` | `go.yml`, `plugin-workers.yml`, `rdma-softroce-tests.yml`, `ec-degraded-read-tests.yml`, `rust-volume-server-tests.yml`, `volume-server-integration-tests.yml` |
-| `swtest` | `s3-go-tests.yml` |
+| `tp01` | `go.yml`, `plugin-workers.yml`, `rdma-softroce-tests.yml`, `ec-degraded-read-tests.yml`, `rust-volume-server-tests.yml`, `volume-server-integration-tests.yml`, `s3-go-tests.yml` |
 | hosted, unreliable on `tp01` | `s3tests.yml`, `ec-integration-tests.yml`, `fuse-integration.yml`, `seaweed-vfs.yml` |
 | hosted, not proven on a self-hosted runner | every other suite with a `runner` input |
 
@@ -67,31 +66,20 @@ path, move the suites added last back first.
 
 ### The `swtest` nodes
 
-`swtest-server01` and `swtest-server02` are two VMs with 2 cores and 8 GB each, with
-one runner per node. They suit suites made of many light jobs. A suite whose jobs
-bind fixed ports gains the most: on `tp01` those jobs take turns on one host lock,
-while here two of them run at once. Two more nodes of the same kind serve
-`seaweedfs/seaweedfs` only, so public and private code never share a machine.
+`swtest-server01` to `swtest-server04` serve `seaweedfs/seaweedfs` only, so public and
+private code never share a machine. Do not register a runner of this repository there.
+The rules for them are in `.github/OWN_RUNNERS.md` of that repository.
 
-- The runner account `ghrunner` has no `sudo` and is not in the `docker` group, so a
-  suite that needs Docker or root cannot run here.
-- The service caps a job at 6.5 GB. Keep Rust release builds and other
-  memory-hungry jobs away: org-wide runners on these nodes failed most of their jobs
-  in October 2026, and one ran its node out of memory.
-- The nodes sit next to a live SeaweedFS cluster whose servers look for masters on
-  these same addresses. Without isolation a test master joins that cluster and test
-  data lands in it, which happened on 2026-12-31. The service therefore denies all
-  traffic with the cluster's subnet except the node's own address
-  (`IPAddressDeny`/`IPAddressAllow` in
-  `/etc/systemd/system/artifactory-runner.service.d/isolate.conf`). Never start a
-  runner here without it. Docker containers would escape it, which is one more reason
-  the account has no Docker access.
-- Before starting storage servers on a node, stop its runner
-  (`sudo systemctl disable --now artifactory-runner`): the tests use the same ports.
-- The watchdog judges `tp01` and `swtest` separately.
-- Go tests that start `weed` as a separate program must run with `-count=1`, on the
-  command or through `GOFLAGS`. The nodes keep Go's cache, which does not track that
-  program, so an old pass can be replayed for a new commit.
+The nodes sit next to a live SeaweedFS cluster whose servers look for masters on these
+same addresses. Without isolation a test master joins that cluster and test data lands
+in it, which happened on 2026-12-31. Every runner service there therefore denies all
+traffic with the cluster's subnet except the node's own address
+(`IPAddressDeny`/`IPAddressAllow`). Docker containers would escape that, so the runner
+account has no Docker access.
+
+Go tests that start `weed` as a separate program must run with `-count=1` on any
+self-hosted runner, on the command or through `GOFLAGS`. The machine keeps Go's cache,
+which does not track that program, so an old pass can be replayed for a new commit.
 
 ### Release and publish workflows
 
